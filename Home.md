@@ -16,30 +16,24 @@ The tile loading pipeline follows this high-level flow:
 ```mermaid
 ---
 title: Diagram Legend
-description: Color conventions used in iTowns tile loading flowcharts
 ---
-
-flowchart LR
+flowchart
     subgraph Legend["Class group"]
         direction LR
-        
-        Entry["<b>Entry/Exit Points</b><br/>─────────────<br/>Start and end of flows"]
-        Processing["<b>Main Processing Logic</b><br/>─────────────<br/>Core update operations"]
-        Async["<b>Async Operations</b><br/>─────────────<br/>Scheduler, Provider,<br/>network operations"]
-        Elevation["<b>Elevation Processing</b><br/>─────────────<br/>Min/max calculation,<br/>bbox updates"]
-        Render["<b>Rendering Related</b><br/>─────────────<br/>Material updates,<br/>GPU operations"]
+        Entry(["Entry/Exit Points"])
+        Processing["<b>Main Processing</b><br/>─────────────<br/>Core logic and operations"]
+        Async["<b>Async Operations</b><br/>─────────────<br/>Scheduler, network fetching"]
+        Rendering["<b>Rendering Related</b><br/>─────────────<br/>Materials, textures,<br/>rendering preparation"]
     end
     
     Entry ~~~ Processing
     Processing ~~~ Async
-    Async ~~~ Elevation
-    Elevation ~~~ Render
+    Async ~~~ Rendering
     
     style Entry fill:#e1f5e1,stroke:#333,stroke-width:2px
     style Processing fill:#e1f0ff,stroke:#333,stroke-width:2px
     style Async fill:#fff4e1,stroke:#333,stroke-width:2px
-    style Elevation fill:#e1ffe1,stroke:#333,stroke-width:2px
-    style Render fill:#ffe1f0,stroke:#333,stroke-width:2px
+    style Rendering fill:#ffe1f0,stroke:#333,stroke-width:2px
 ```
 
 ## Update cycle
@@ -91,15 +85,11 @@ flowchart LR
     Update2 -->|"All nodes processed"| End
     
     style Start fill:#e1f5e1
-    style End fill:#ffe1e1
-    style PreUpdate fill:#fff4e1
+    style End fill:#e1f5e1
+    style PreUpdate fill:#e1f0ff
     style Update2 fill:#e1f0ff
-    style SubdivideNode fill:#f0e1ff
-    style DataFetchingPipeline fill:#ffe1f0
-    
-    style Start fill:#e1f5e1
-    style End fill:#ffe1e1
-    style SubdivideNode fill:#f0e1ff
+    style SubdivideNode fill:#ffe1f0
+    style SetLayersNeedUpdate fill:#ffe1f0
 ```
 
 ## Data fetching pipeline
@@ -164,14 +154,11 @@ flowchart LR
     SetBBoxZ --> End
     
     style Start fill:#e1f5e1
-    style End fill:#ffe1e1
+    style End fill:#e1f5e1
     style Load fill:#e1f0ff
     style Execute fill:#fff4e1
-    style ExecuteCommand fill:#ffe1f0
-    style SetTextures2 fill:#e1ffe1
-    
-    style Start fill:#e1f5e1
-    style End fill:#ffe1e1
+    style ExecuteCommand fill:#fff4e1
+    style SetTextures2 fill:#ffe1f0
 ```
 
 
