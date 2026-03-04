@@ -161,6 +161,150 @@ flowchart LR
     style SetTextures2 fill:#ffe1f0
 ```
 
+## Class Structure
+
+The following class diagram shows the key classes and their relationships in the tile loading system:
+
+```mermaid
+classDiagram
+    namespace MaterialStructure {
+    class LayeredMaterial {
+        +RasterColorTile[] colorTiles
+        +RasterElevationTile elevationTile
+        +RenderTargetCache renderTargetCache
+        +addColorTile(rasterTile)
+        +setElevationTile(rasterTile)
+        +updateLayersUniforms(renderer)
+    }
+
+    class RasterTile {
+        <<abstract>>
+        +Layer layer
+        +THREE.Texture[] textures
+        +LayerUpdateState state
+        +load(requester, view) Promise
+        +setTextures(textures)
+        +initFromParent(parent)
+    }
+
+    class RasterColorTile {
+    }
+
+    class RasterElevationTile {
+        +updateMinMaxElevation()
+    }
+    }
+
+    namespace LayerHierarchy {
+    class Layer {
+        <<abstract>>
+        +update(context, layer, node)*
+    }
+
+    class GeometryLayer {
+        +THREE.Object3D object3d
+        +Layer[] attachedLayers
+    }
+
+    class TiledGeometryLayer {
+        +TileMesh[] level0Nodes
+        +RenderTargetCache renderTargetCache
+        +preUpdate(context, sources) TileMesh[]
+        +update(context, layer, node)
+        +convert(requester, extent) TileMesh
+    }
+
+    class RasterLayer {
+        +setupRasterNode(node) RasterTile*
+        +update(context, layer, node)
+    }
+
+    class ColorLayer {
+        +setupRasterNode(node) RasterColorTile
+    }
+
+    class ElevationLayer {
+        +setupRasterNode(node) RasterElevationTile
+    }
+
+    class GlobeLayer {
+    }
+
+    class PlanarLayer {
+    }
+
+    class FeatureGeometryLayer {
+        +convert(data, extent)
+    }
+
+    class LabelLayer {
+    }
+    }
+
+    namespace TileStructure {
+    class Tile {
+        +string crs
+        +number zoom
+        +number row
+        +number col
+    }
+
+    class TileMesh {
+        +TileGeometry geometry
+        +LayeredMaterial material
+        +Extent extent
+        +OBB obb
+        +Map~string,LayerUpdateState~ layerUpdateState
+        +Map~string,Tile[]~ _tms
+        +setBBoxZ(elevation)
+        +onBeforeRender(renderer)
+        +getExtentsByProjection(tms) Tile[]
+    }
+
+    class TileGeometry {
+        +OBB OBB
+    }
+
+    class OBB {
+    }
+    }
+
+    %% Relationships
+    %%% Layer hierarchy
+    Layer <|-- GeometryLayer
+    GeometryLayer o-- "0..*" Layer : attachedLayers
+    Layer <|-- RasterLayer
+    GeometryLayer <|-- TiledGeometryLayer
+    FeatureGeometryLayer --|> GeometryLayer
+    LabelLayer --|> GeometryLayer
+    GlobeLayer --|> TiledGeometryLayer
+    PlanarLayer --|> TiledGeometryLayer
+    RasterLayer <|-- ColorLayer
+    RasterLayer <|-- ElevationLayer
+
+    %%% Material structure
+    RasterColorTile --|> RasterTile
+    RasterElevationTile --|> RasterTile
+    RasterColorTile --o "0..*" LayeredMaterial : contains
+    RasterElevationTile --o "0..1" LayeredMaterial : contains
+    RasterTile o-- "0..*" Tile : has
+
+    %%% Layer tile creations
+    ColorLayer ..> RasterColorTile : creates
+    ElevationLayer ..> RasterElevationTile : creates
+    TiledGeometryLayer ..> TileMesh : creates
+
+    %%% Tile structure
+    TileMesh *-- TileGeometry : has
+    TileMesh *-- LayeredMaterial : has
+    TileMesh *-- OBB : has
+    TileMesh o-- "0..*" Tile : has
+    TileGeometry *-- OBB : has
+
+    %%% Utils usages
+    TileMesh *-- LayerUpdateState : has many
+    RasterTile *-- LayerUpdateState : has
+```
 
 ---
 
