@@ -30,35 +30,42 @@ flowchart
     Processing ~~~ Async
     Async ~~~ Rendering
     
-    style Entry fill:#e1f5e1,stroke:#333,stroke-width:2px
-    style Processing fill:#e1f0ff,stroke:#333,stroke-width:2px
-    style Async fill:#fff4e1,stroke:#333,stroke-width:2px
-    style Rendering fill:#ffe1f0,stroke:#333,stroke-width:2px
+    style Entry fill:#e1f5e1,stroke:#333,stroke-width:2px,color:#000
+    style Processing fill:#e1f0ff,stroke:#333,stroke-width:2px,color:#000
+    style Async fill:#fff4e1,stroke:#333,stroke-width:2px,color:#000
+    style Rendering fill:#ffe1f0,stroke:#333,stroke-width:2px,color:#000
 ```
 
 ## Update cycle
 ```mermaid
+---
+config:
+  layout: dagre
+---
 flowchart LR
     Start([Start])
     
     subgraph MainLoop["MainLoop"]
-        Update["<b>#update</b><br/>────────────<br/>• Filter update sources relevant to GeometryLayer<br/>• attachedLayer.preUpdate<br/>• geometryLayer.preUpdate → returns nodes<br/>• updateElements with nodes<br/>•&nbsp;geometryLayer.postUpdate"]
+        Update["<b>#update</b><br/>────────────<br/>• Filter update sources<br/>&nbsp;&nbsp;relevant to<br/>&nbsp;&nbsp;GeometryLayer<br/>• attachedLayer.preUpdate<br/>• geometryLayer.preUpdate<br/>&nbsp;&nbsp;→ returns nodes<br/>• updateElements with<br/>&nbsp;&nbsp;nodes<br/>• &nbsp;geometryLayer.postUpdate"]
     end
     
     subgraph TiledGeometryLayer["TiledGeometryLayer"]
-        PreUpdate["<b>preUpdate</b><br/>────────────<br/>• Collect ColorLayers & ElevationLayers<br/>• Find common ancestor or level0Nodes<br/>• Prepare colorLayersOrder<br/>• Cleanup render target cache<br/>• Return array of nodes to process"]
+        PreUpdate["<b>preUpdate</b><br/>────────────<br/>• Collect ColorLayers &<br/>&nbsp;&nbsp;ElevationLayers<br/>• Find common ancestor<br/>&nbsp;&nbsp;or level0Nodes<br/>• Prepare<br/>&nbsp;&nbsp;colorLayersOrder<br/>• Cleanup render target<br/>&nbsp;&nbsp;cache<br/>• Return array of nodes<br/>&nbsp;&nbsp;to process"]
         
-        Update2["<b>update</b><br/>(for each node)<br/>────────────<br/>• Check visibility (culling)<br/>• Test subdivision criteria"]
+        Update2["<b>update</b><br/>(for each node)<br/>────────────<br/>• Check visibility<br/>&nbsp;&nbsp;(culling)<br/>• Test subdivision<br/>&nbsp;&nbsp;criteria:<br/>&nbsp;&nbsp;- all raster tiles<br/>&nbsp;&nbsp;&nbsp;&nbsp;loaded<br/>&nbsp;&nbsp;- no pending subdivision<br/>&nbsp;&nbsp;- elevation delta zoom<br/>&nbsp;&nbsp;- screen space error"]
         
         CheckSubdivide{Should<br/>subdivide?}
         
-        SubdivideNode["<b>subdivideNode</b><br/>────────────<br/>• convert: create new TileGeometry<br/>• Create new LayeredMaterial<br/>• Create new TileMesh children<br/>• Add to parent"]
+        SubdivideNode["<b>subdivideNode</b><br/>────────────<br/>• Set pendingSubdivision<br/>• Set material.visible<br/>&nbsp;&nbsp;= pendingSubdivision<br/>• Set layersNeedUpdate<br/>• Defer children<br/>&nbsp;&nbsp;creation (microtask)<br/>&nbsp;&nbsp;to break the recursive<br/>&nbsp;&nbsp;updateElements chain<br/>• Return node.children<br/>&nbsp;&nbsp;to update"]
         
-        CheckAttached{getObjectToUpdateForAttachedLayers<br/>returns element?}
+        ConvertChildren["<b>convert</b><br/>(for each sub-extent)<br/>────────────<br/>• Create TileGeometry<br/>• Create LayeredMaterial<br/>• Create TileMesh<br/>• attachedLayer.onNodeCreated<br/>• Add to parent<br/>• notifyChange"]
         
-        UpdateAttachedLoop["For each attachedLayer:<br/>Call RasterLayer.update on attachedLayer with element"]
+        ShowNode["<b>Display node</b><br/>────────────<br/>• material.visible =<br/>&nbsp;&nbsp;node.visible<br/>• Set layersNeedUpdate<br/>• Clear children if any"]
         
-        SetLayersNeedUpdate[Set material.layersNeedUpdate = true]
+        CheckAttached{getObjectToUpdate<br/>ForAttachedLayers<br/>returns element?}
+        
+        UpdateAttachedLoop["For each ready<br/>attachedLayer:<br/>Call RasterLayer.update<br/>on<br/>attachedLayer with<br/>element"]
+        
     end
 
     DataFetchingPipeline["Data<br/>fetching<br/>pipeline"]
@@ -71,57 +78,68 @@ flowchart LR
     Update2 --> CheckSubdivide
     
     CheckSubdivide -->|Yes| SubdivideNode
-    CheckSubdivide -->|No| CheckAttached
+    CheckSubdivide -->|No| ShowNode
     
     SubdivideNode --> CheckAttached
+    SubdivideNode -.->|"microtask"| ConvertChildren
+    ConvertChildren -.->|"notifyChange"| Update
+    ShowNode --> CheckAttached
     
     CheckAttached -->|Yes| UpdateAttachedLoop
-    CheckAttached -->|No| SetLayersNeedUpdate
+    CheckAttached -->|No| Update2
     
     UpdateAttachedLoop --> DataFetchingPipeline
-    DataFetchingPipeline --> SetLayersNeedUpdate
+    DataFetchingPipeline -->|"Next node"| Update2
     
-    SetLayersNeedUpdate -->|"Next node"| Update2
     Update2 -->|"All nodes processed"| End
     
-    style Start fill:#e1f5e1
-    style End fill:#e1f5e1
-    style PreUpdate fill:#e1f0ff
-    style Update2 fill:#e1f0ff
-    style SubdivideNode fill:#ffe1f0
-    style SetLayersNeedUpdate fill:#ffe1f0
+    style Start fill:#e1f5e1,color:#000
+    style End fill:#e1f5e1,color:#000
+    style PreUpdate fill:#e1f0ff,color:#000
+    style Update2 fill:#e1f0ff,color:#000
+    style Update fill:#e1f0ff,color:#000
+    style SubdivideNode fill:#e1f0ff,color:#000
+    style ConvertChildren fill:#ffe1f0,color:#000
+    style ShowNode fill:#ffe1f0,color:#000
+    style UpdateAttachedLoop fill:#e1f0ff,color:#000
 ```
 
 ## Data fetching pipeline
 ```mermaid
+---
+config:
+  layout: elk
+---
 flowchart LR
     Start([Start])
     
     subgraph RasterLayer["RasterLayer"]
         direction TB
         Update["<b>update</b>"]
-        CheckVisible{Layer visible<br/>and data<br/>available?}
-        CheckRasterTile{RasterTile<br/>exists?}
-        SetupRaster["<b>setupRasterNode</b><br/>Create RasterColorTile or<br/>RasterElevationTile<br/>initFromParent"]
+        CheckRasterTile{RasterTile in<br/>node material?}
+        AddRaster["<b>addRasterTile</b><br/>────────────<br/>• Create RasterColorTile<br/>&nbsp;&nbsp;or RasterElevationTile<br/>&nbsp;&nbsp;(layer, tiles)<br/>• initFromParent<br/>&nbsp;&nbsp;(getRasterTileParent)<br/>• material.addRasterTile<br/>• No more update if<br/>&nbsp;&nbsp;layer has no data<br/>• Set color tiles order"]
         GetRaster[Get existing RasterTile<br/>from material]
+        CheckLoad{Layer visible and<br/>not frozen, node and<br/>material visible,<br/>RasterTile not finished?}
+        MarkDirty["<b>material.layersNeedUpdate</b><br/>= true"]
     end
     
     subgraph RasterTile["RasterTile"]
         direction TB
         Load["<b>load</b>"]
         CheckCanUpdate{Can try update?<br/>Check state}
-        BuildCommand["• Determine next<br/>level to fetch<br/>• Build command with<br/>extents and priority"]
-        SetTextures2["<b>setTextures</b>"]
+        BuildCommand["• Determine next<br/>level to fetch<br/>• Build command with<br/>&nbsp;&nbsp;source/destination<br/>&nbsp;&nbsp;extents and priority"]
+        SetTextures2["<b>setTextures</b><br/>────────────<br/>• Set textures<br/>• Update state:<br/>&nbsp;&nbsp;success or no more<br/>&nbsp;&nbsp;update possible"]
+        HandleError["<b>handlingError</b><br/>Retry later or<br/>definitive<br/>error"]
         CheckElevation{ElevationTile?}
         UpdateMinMax["<b>updateMinMaxElevation</b><br/>Scan texture data"]
     end
     
     subgraph Scheduler["Scheduler"]
-        Execute["<b>execute</b><br/>──────────<br/>Enque in<br/>command queue"]
+        Execute["<b>execute</b><br/>──────────<br/>Get provider by<br/>layer.protocol,<br/>enqueue in<br/>command queue"]
     end
     
-    subgraph Provider["Provider"]
-        ExecuteCommand["<b>executeCommand</b><br/>────────────<br/>• Route by protocol type<br/>• WMTS/WMS/TMS → Fetcher.texture<br/>• Other → Fetcher.json/arrayBuffer<br/>• Convert data to textures<br/>• Return Promise<Texture[]>"]
+    subgraph Provider["DataSourceProvider"]
+        ExecuteCommand["<b>executeCommand</b><br/>────────────<br/>• layer.getData for<br/>&nbsp;&nbsp;each source extent<br/>&nbsp;&nbsp;(cached by key)<br/>• source.loadData +<br/>&nbsp;&nbsp;layer.convert<br/>• allSettled: fails only<br/>&nbsp;&nbsp;if all extents fail<br/>• Return Promise<Texture[]>"]
     end
     
     subgraph TileMesh["TileMesh"]
@@ -131,13 +149,13 @@ flowchart LR
     End([Data loaded,<br/>ready for rendering])
     
     Start --> Update
-    Update --> CheckVisible
-    CheckVisible -->|No| End
-    CheckVisible -->|Yes| CheckRasterTile
-    CheckRasterTile -->|No| SetupRaster
+    Update --> CheckRasterTile
+    CheckRasterTile -->|No| AddRaster
     CheckRasterTile -->|Yes| GetRaster
-    SetupRaster --> Load
-    GetRaster --> Load
+    AddRaster --> CheckLoad
+    GetRaster --> CheckLoad
+    CheckLoad -->|No| End
+    CheckLoad -->|Yes| Load
     
     Load --> CheckCanUpdate
     CheckCanUpdate -->|No| End
@@ -145,20 +163,30 @@ flowchart LR
     BuildCommand --> Execute
     
     Execute --> ExecuteCommand
-    ExecuteCommand --> SetTextures2
+    ExecuteCommand -->|Textures| SetTextures2
+    ExecuteCommand -->|Error| HandleError
+    HandleError --> MarkDirty
     
     SetTextures2 --> CheckElevation
     CheckElevation -->|Yes| UpdateMinMax
-    CheckElevation -->|No| End
+    CheckElevation -->|No| MarkDirty
     UpdateMinMax --> SetBBoxZ
-    SetBBoxZ --> End
+    SetBBoxZ --> MarkDirty
+    MarkDirty --> End
     
-    style Start fill:#e1f5e1
-    style End fill:#e1f5e1
-    style Load fill:#e1f0ff
-    style Execute fill:#fff4e1
-    style ExecuteCommand fill:#fff4e1
-    style SetTextures2 fill:#ffe1f0
+    style Start fill:#e1f5e1,color:#000
+    style End fill:#e1f5e1,color:#000
+    style Update fill:#e1f0ff,color:#000
+    style AddRaster fill:#e1f0ff,color:#000
+    style Load fill:#e1f0ff,color:#000
+    style BuildCommand fill:#e1f0ff,color:#000
+    style HandleError fill:#e1f0ff,color:#000
+    style Execute fill:#fff4e1,color:#000
+    style ExecuteCommand fill:#fff4e1,color:#000
+    style SetTextures2 fill:#e1f0ff,color:#000
+    style UpdateMinMax fill:#ffe1f0,color:#000
+    style SetBBoxZ fill:#ffe1f0,color:#000
+    style MarkDirty fill:#ffe1f0,color:#000
 ```
 
 ## Class Structure
@@ -166,23 +194,40 @@ flowchart LR
 The following class diagram shows the key classes and their relationships in the tile loading system:
 
 ```mermaid
+---
+config:
+  layout: dagre
+---
 classDiagram
     namespace MaterialStructure {
     class LayeredMaterial {
         +RasterColorTile[] colorTiles
-        +RasterElevationTile elevationTile
+        +RasterElevationTile[] elevationTiles
         +RenderTargetCache renderTargetCache
-        +addColorTile(rasterTile)
-        +setElevationTile(rasterTile)
+        +boolean layersNeedUpdate
+        +addRasterTile(rasterTile)
+        +removeTile(id)
+        +getTile(id) RasterTile
+        +getAllTiles() RasterTile[]
+        +getTiles(ids) RasterTile[]
+        +setColorTileIds(ids)
+        +markAsRendered()
+        +getCurrentElevationTile() RasterElevationTile
         +updateLayersUniforms(renderer)
     }
+    }
 
+    namespace RasterStructure {
     class RasterTile {
         <<abstract>>
         +Layer layer
+        +Tile[] tiles
         +THREE.Texture[] textures
+        +number level
         +LayerUpdateState state
         +load(requester, view) Promise
+        +hasData() boolean
+        +getZoomDelta() number
         +setTextures(textures)
         +initFromParent(parent)
     }
@@ -204,6 +249,7 @@ classDiagram
     class GeometryLayer {
         +THREE.Object3D object3d
         +Layer[] attachedLayers
+        +getObjectToUpdateForAttachedLayers(obj)
     }
 
     class TiledGeometryLayer {
@@ -211,20 +257,30 @@ classDiagram
         +RenderTargetCache renderTargetCache
         +preUpdate(context, sources) TileMesh[]
         +update(context, layer, node)
+        +subdivision(context, node) boolean
+        +subdivideNode(context, node)
         +convert(requester, extent) TileMesh
     }
 
     class RasterLayer {
-        +setupRasterNode(node) RasterTile*
+        +Class rasterTile
+        +hasData(node) boolean
         +update(context, layer, node)
+        +addRasterTile(node) RasterTile
+        +removeRasterTile(node)
+        +getRasterTileParent(node)* RasterTile
+        +onNodeCreated(node)
     }
 
     class ColorLayer {
-        +setupRasterNode(node) RasterColorTile
+        +addRasterTile(node) RasterColorTile
+        +getRasterTileParent(node) RasterColorTile
     }
 
     class ElevationLayer {
-        +setupRasterNode(node) RasterElevationTile
+        +addRasterTile(node) RasterElevationTile
+        +getRasterTileParent(node) RasterElevationTile
+        +onNodeCreated(node)
     }
 
     class GlobeLayer {
@@ -254,11 +310,12 @@ classDiagram
         +LayeredMaterial material
         +Extent extent
         +OBB obb
-        +Map~string,LayerUpdateState~ layerUpdateState
+        +Record~string,LayerUpdateState~ layerUpdateState
         +Map~string,Tile[]~ _tms
-        +setBBoxZ(elevation)
+        +setBBoxZ(elevation?)
         +onBeforeRender(renderer)
         +getExtentsByProjection(tms) Tile[]
+        +findCommonAncestor(tile) TileMesh
     }
 
     class TileGeometry {
@@ -286,7 +343,7 @@ classDiagram
     RasterColorTile --|> RasterTile
     RasterElevationTile --|> RasterTile
     RasterColorTile --o "0..*" LayeredMaterial : contains
-    RasterElevationTile --o "0..1" LayeredMaterial : contains
+    RasterElevationTile --o "0..*" LayeredMaterial : contains
     RasterTile o-- "0..*" Tile : has
 
     %%% Layer tile creations
@@ -305,7 +362,3 @@ classDiagram
     TileMesh *-- LayerUpdateState : has many
     RasterTile *-- LayerUpdateState : has
 ```
-
----
-
-Last updated: 2026-03-04
